@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<iso_project>
+	<track type="data">
+		<identifiers
+			system="PLAYSTATION"
+			application="PLAYSTATION"
+			volume="PSXROOMS"
+			volume_set="PSXROOMS"
+			publisher="HOMEBREW"
+			data_preparer="PSN00BSDK"
+		/>
+		<directory_tree>
+			<file name="SYSTEM.CNF" type="data" source="system.cnf" />
+			<file name="ROOMS.EXE"  type="data" source="rooms.exe" />
+			<dummy sectors="1024" />
+		</directory_tree>
+	</track>
+</iso_project>

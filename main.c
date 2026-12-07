@@ -18,6 +18,20 @@
 #include <psxgte.h>
 #include <psxpad.h>
 #include <inline_c.h>
+static int ratan2(int y, int x) {
+    if (x == 0 && y == 0) return 0;
+    int ax = x < 0 ? -x : x;
+    int ay = y < 0 ? -y : y;
+    int a;
+    if (ax >= ay) {
+        a = (ay * 512) / ax;
+    } else {
+        a = 1024 - (ax * 512) / ay;
+    }
+    if (x < 0) a = 2048 - a;
+    if (y < 0) a = 4096 - a;
+    return a & 4095;
+}
 
 /* ---------- video ---------- */
 #define SCREEN_XRES   320

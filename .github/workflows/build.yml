@@ -1,0 +1,48 @@
+name: Build PS1
+
+on:
+  push:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install tools
+        run: sudo apt-get update && sudo apt-get install -y cmake ninja-build unzip
+
+      - name: Download PSn00bSDK (includes the MIPS compiler)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download --repo Lameguy64/PSn00bSDK --pattern "*Linux*" --dir sdk-dl
+          ls -la sdk-dl
+          mkdir -p sdk-extract
+          unzip -q sdk-dl/*.zip -d sdk-extract
+          GCC=$(find sdk-extract -name "mipsel-none-elf-gcc" -type f | head -n 1)
+          SDK_ROOT=$(dirname "$(dirname "$GCC")")
+          sudo mv "$SDK_ROOT" /opt/psn00bsdk
+          sudo chmod -R +x /opt/psn00bsdk/bin
+          echo "PSN00BSDK_LIBS=/opt/psn00bsdk/lib/libpsn00b" >> $GITHUB_ENV
+          echo "/opt/psn00bsdk/bin" >> $GITHUB_PATH
+
+      - name: Configure
+        run: cmake -S . -B build -G Ninja -DCMAKE_TOOLCHAIN_FILE=$PSN00BSDK_LIBS/cmake/sdk.cmake
+
+      - name: Build
+        run: cmake --build build
+
+      - name: Collect files
+        run: |
+          mkdir out
+          cp build/rooms.exe out/ || true
+          cp build/iso.bin build/iso.cue out/ || true
+          cp build/*.bin build/*.cue out/ 2>/dev/null || true
+          ls -la out
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: psx-rooms
+          path: out/

@@ -18,20 +18,6 @@
 #include <psxgte.h>
 #include <psxpad.h>
 #include <inline_c.h>
-static int ratan2(int y, int x) {
-    if (x == 0 && y == 0) return 0;
-    int ax = x < 0 ? -x : x;
-    int ay = y < 0 ? -y : y;
-    int a;
-    if (ax >= ay) {
-        a = (ay * 512) / ax;
-    } else {
-        a = 1024 - (ax * 512) / ay;
-    }
-    if (x < 0) a = 2048 - a;
-    if (y < 0) a = 4096 - a;
-    return a & 4095;
-}
 
 /* ---------- video ---------- */
 #define SCREEN_XRES   320
@@ -61,7 +47,7 @@ static void init_context(void) {
 
 	for (int i = 0; i < 2; i++) {
 		buffers[i].draw_env.isbg = 1;
-		setRGB0(&buffers[i].draw_env, 8, 8, 12);
+		setRGB0(&buffers[i].draw_env, 30, 30, 70);
 	}
 
 	active_buffer = 0;
@@ -140,8 +126,8 @@ static const Camera cams[4] = {
 	{ 1540, -380, 1540,   1120, -60, 1120 },
 };
 
-static MATRIX  view_rot;
-static VECTOR  view_t;
+static int vm[3][3];     /* camera rotation, 4096 = 1.0 */
+static int view_t[3];    /* camera translation */
 
 static int isqrt(int n) {
 	int r = 0, b = 1 << 30;
@@ -154,39 +140,47 @@ static int isqrt(int n) {
 	return r;
 }
 
+/* Look-at camera built directly from vectors (no angle sign conventions).
+ * Camera space: x = right, y = down, z = forward (PS1 style). */
 static void set_camera(const Camera *c) {
 	int dx = c->tx - c->px;
-	int dy = c->ty - c->py;      /* positive = looking down */
+	int dy = c->ty - c->py;
 	int dz = c->tz - c->pz;
-	int hd = isqrt(dx * dx + dz * dz);
+	int len = isqrt(dx * dx + dy * dy + dz * dz);
+	if (len < 1) len = 1;
 
-	int yaw   = ratan2(dx, dz);
-	int pitch = ratan2(dy, hd);
+	int fx = dx * 4096 / len;
+	int fy = dy * 4096 / len;
+	int fz = dz * 4096 / len;
 
-	SVECTOR ry = { 0, -yaw, 0, 0 };
-	SVECTOR rx = { pitch, 0, 0, 0 };
-	MATRIX  my, mx;
-	RotMatrix(&ry, &my);
-	RotMatrix(&rx, &mx);
-	MulMatrix0(&mx, &my, &view_rot);   /* Rx(pitch) * Ry(-yaw) */
+	int hl = isqrt(fx * fx + fz * fz);
+	if (hl < 1) hl = 1;
+	int rx = fz * 4096 / hl;       /* right = down x forward, normalized */
+	int rz = -fx * 4096 / hl;
 
-	VECTOR neg = { -c->px, -c->py, -c->pz, 0 };
-	ApplyMatrixLV(&view_rot, &neg, &view_t);
+	int ux = fy * rz / 4096;       /* screen-down = forward x right */
+	int uy = (fz * rx - fx * rz) / 4096;
+	int uz = -fy * rx / 4096;
+
+	vm[0][0] = rx; vm[0][1] = 0;  vm[0][2] = rz;
+	vm[1][0] = ux; vm[1][1] = uy; vm[1][2] = uz;
+	vm[2][0] = fx; vm[2][1] = fy; vm[2][2] = fz;
+
+	for (int i = 0; i < 3; i++)
+		view_t[i] = -(vm[i][0] * c->px + vm[i][1] * c->py + vm[i][2] * c->pz) / 4096;
 }
 
 /* model (rotate around Y + move) combined with the camera */
 static void set_object(int ox, int oy, int oz, int ang) {
-	MATRIX  om, cm;
-	SVECTOR r = { 0, ang, 0, 0 };
-	VECTOR  p = { ox, oy, oz, 0 };
-	VECTOR  t;
+	int s = isin(ang), c = icos(ang);
+	int om[3][3] = { { c, 0, s }, { 0, 4096, 0 }, { -s, 0, c } };
+	MATRIX cm;
 
-	RotMatrix(&r, &om);
-	MulMatrix0(&view_rot, &om, &cm);
-	ApplyMatrixLV(&view_rot, &p, &t);
-	cm.t[0] = t.vx + view_t.vx;
-	cm.t[1] = t.vy + view_t.vy;
-	cm.t[2] = t.vz + view_t.vz;
+	for (int i = 0; i < 3; i++) {
+		for (int j = 0; j < 3; j++)
+			cm.m[i][j] = (vm[i][0] * om[0][j] + vm[i][1] * om[1][j] + vm[i][2] * om[2][j]) / 4096;
+		cm.t[i] = view_t[i] + (vm[i][0] * ox + vm[i][1] * oy + vm[i][2] * oz) / 4096;
+	}
 
 	gte_SetRotMatrix(&cm);
 	gte_SetTransMatrix(&cm);
